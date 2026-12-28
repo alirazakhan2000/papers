@@ -34,7 +34,7 @@ async function addFiles(list) {
 }
 /* Where a paper comes from: a PDF on this device first, then the paper source. The source is the address saved in this browser, or paperSourceBaseUrl in config.js. */
 const SRCKEY = 'paperSourceBaseUrl';
-const cleanSource = v => { try { const u = new URL(String(v || '').trim()); return u.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(u.hostname) ? u.origin + u.pathname.replace(/\/*$/, '/') : ''; } catch (e) { return ''; } };
+const cleanSource = v => { try { const u = new URL(String(v || '').trim()); return u.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(u.hostname) ? u.origin + u.pathname.replace(/%7B(year|session)%7D/gi, (_, k) => `{${k.toLowerCase()}}`).replace(/\/*$/, '/') : ''; } catch (e) { return ''; } };
 const savedSource = () => { try { return cleanSource(localStorage.getItem(SRCKEY)); } catch (e) { return ''; } };
 let SOURCE = savedSource() || cleanSource(CONFIG.paperSourceBaseUrl), FILENAMES = {};
 function setSource(v) { const u = cleanSource(v); try { u ? localStorage.setItem(SRCKEY, u) : localStorage.removeItem(SRCKEY); } catch (e) {} SOURCE = u || cleanSource(CONFIG.paperSourceBaseUrl); for (const k in packs) delete packs[k]; }
@@ -47,7 +47,10 @@ function sourceFromLink() {
   else if (u !== SOURCE && confirm('This link wants to load papers from:\n\n' + u + '\n\nOnly say yes if you trust this address. Use it?')) setSource(u);
 }
 const fileName = (id, k) => FILENAMES[id]?.[k] || `9709_${id.slice(0, 3)}_${k}_${id.slice(4)}.pdf`;
-const srcUrl = (id, k) => SOURCE ? SOURCE + encodeURIComponent(fileName(id, k)) : '';
+/* {year} and {session} in the source are filled in for each paper: s24-11 gives 2024 and may-june */
+const SESSIONS = { m: 'feb-march', s: 'may-june', w: 'oct-nov' };
+const fillSource = id => SOURCE.replaceAll('{year}', '20' + id.slice(1, 3)).replaceAll('{session}', SESSIONS[id[0]]);
+const srcUrl = (id, k) => SOURCE ? fillSource(id) + encodeURIComponent(fileName(id, k)) : '';
 const isPdf = async b => (await b.slice(0, 1024).text()).includes('%PDF-');
 /* Gives { blob }, or { why }: 'none' (no source set), 'missing' (not at the source), 'blocked' (the source refuses embedding) or 'offline' */
 async function getPdf(id, k) {
@@ -249,7 +252,7 @@ const pages = {
       <p>Papers and mark schemes belong to Cambridge and are not part of this app. PDFs you choose stay on your device and are never uploaded. The practice questions here are original.</p>
       <p>MathVerse isn't affiliated with or endorsed by Cambridge University Press &amp; Assessment.</p>
       <p>There are no accounts, ads or tracking. Your scores stay on this device. The lettering loads from Google Fonts.</p></section>
-      <section class="card text"><h2>Paper source</h2><p>The web address of a folder of paper PDFs with standard names, like 9709_s24_qp_11.pdf. Only use one that has permission to share them.</p><form id="src" class="stack"><input type="url" name="u" aria-label="Paper source address" placeholder="https://" value="${esc(savedSource())}"><button class="btn alt">Save</button></form><p id="srcmsg" class="small" role="status">${SOURCE ? 'Papers load from ' + esc(new URL(SOURCE).host) + '.' : 'No source set. You can choose PDFs from your device instead.'}</p></section>
+      <section class="card text"><h2>Paper source</h2><p>The web address of a folder of paper PDFs with standard names, like 9709_s24_qp_11.pdf. If papers are in a folder per session, put {year} and {session} in the address, like {year}-{session} for 2024-may-june. Only use one that has permission to share them.</p><form id="src" class="stack"><input type="url" name="u" aria-label="Paper source address" placeholder="https://" value="${esc(savedSource())}"><button class="btn alt">Save</button></form><p id="srcmsg" class="small" role="status">${SOURCE ? 'Papers load from ' + esc(new URL(SOURCE).host) + '.' : 'No source set. You can choose PDFs from your device instead.'}</p></section>
       <section class="card text"><h2>Add it to your home screen</h2><p><strong>iPhone:</strong> in Safari, tap Share, then Add to Home Screen.</p><p><strong>Android:</strong> in Chrome, tap the menu, then Add to Home screen or Install app.</p></section>`];
   },
   missing() { return ['Not found', 'papers', '<p>That page isn\'t here.</p><p><a class="btn" href="#/papers">See past papers</a></p>']; }
