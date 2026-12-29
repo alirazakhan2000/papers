@@ -103,7 +103,6 @@ const LOOK = {
 };
 const art = id => `<svg class="art" viewBox="0 0 120 80" aria-hidden="true">${LOOK[id][1]}</svg>`;
 const pips = t => `<span class="pips" role="img" aria-label="${got(t)} of ${t.qs.length} done">${t.qs.map((q, i) => `<i${S.qs[t.id + i] ? ' class="on"' : ''}></i>`).join('')}</span>`;
-const sheet = (p, big) => { const r = rec(p.id); return `<a class="sheet${big ? ' big' : ''}" href="#/paper/${p.id}"><span class="code">${p.code}</span><strong>${p.title}</strong>${big ? '<span class="lines"></span>' : ''}${r.score != null ? `<b class="pen">${r.score}<small>/75</small></b>` : r.done ? '<b class="pen">✓</b>' : `<span class="go">${big ? 'Start this paper' : 'Start'}</span>`}</a>`; };
 const day = (n = 0) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toDateString(); };
 const streak = () => S.days && (S.days.last === day() || S.days.last === day(1)) ? S.days.n : 0;
 const touchDay = () => { if (!S.days || S.days.last !== day()) S.days = { n: streak() + 1, last: day() }; };
@@ -189,8 +188,7 @@ function menu(p) {
 const pages = {
   papers() {
     return ['Past papers', 'papers', `${S.timer ? '<a class="btn gold" href="#/timer">Go back to your timer</a>' : ''}
-      ${sheet(OFFICIAL[0], true)}${OFFICIAL.length > 1 ? `<div class="pair">${OFFICIAL.slice(1).map(p => sheet(p)).join('')}</div>` : ''}
-      <h2>All papers</h2>
+      <h2 class="top">All papers</h2>
       ${years.map(y => `<details class="card year" name="year"${ofYear(y).some(p => p.id === openId) ? ' open' : ''}><summary>${y}</summary>${ofYear(y).map(menu).join('')}</details>`).join('')}
       ${!OWNER && !mine.size ? '' : `<section class="card"><h2>Papers on this device</h2><p class="soft" id="adding" role="status">${mine.size ? mine.size + ' files added. Only this device can open them.' : 'Have your own copies? Add them to open them here. They never leave this device.'}</p>
       <div class="stack"><label class="btn alt">${FOLDER ? 'Choose a folder' : 'Choose files'}<input class="vh" type="file" multiple accept="application/pdf,.pdf" data-add${FOLDER ? ' webkitdirectory' : ''}></label>${mine.size ? '<button class="linkish" data-wipe>Remove these files</button>' : ''}</div></section>`}`];
