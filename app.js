@@ -1,6 +1,5 @@
 'use strict';
 const FOLDER = matchMedia('(pointer:fine)').matches && 'webkitdirectory' in HTMLInputElement.prototype;
-const OWNER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname); // the owner's own copy also offers adding a whole folder at once
 const $ = id => document.getElementById(id), main = $('main'), KEY = 'mvpapers';
 const blank = () => ({ papers: {}, qs: {}, own: [], timer: null, days: null });
 let S = blank(), canSave = true, picked = null;
@@ -188,9 +187,11 @@ function menu(p) {
 const pages = {
   papers() {
     return ['Past papers', 'papers', `${S.timer ? '<a class="btn gold" href="#/timer">Go back to your timer</a>' : ''}
+      ${mine.size ? '' : `<section class="card"><h2>Add your papers</h2><p class="soft" id="adding" role="status">Choose your past paper and mark scheme PDFs, as many as you like. You only do this once, and they stay on this device.</p>
+      <div class="stack"><label class="btn gold">Choose files<input class="vh" type="file" multiple accept="application/pdf,.pdf" data-add></label></div><p class="soft small">File names should look like 9709_s24_qp_12.pdf. No papers yet? You can still use Topics, the timer and scores.</p></section>`}
       <h2 class="top">All papers</h2>
       ${years.map(y => `<details class="card year" name="year"${ofYear(y).some(p => p.id === openId) ? ' open' : ''}><summary>${y}</summary>${ofYear(y).map(menu).join('')}</details>`).join('')}
-      ${!OWNER && !mine.size ? '' : `<section class="card"><h2>Papers on this device</h2><p class="soft" id="adding" role="status">${mine.size ? mine.size + ' files added. Only this device can open them.' : 'Have your own copies? Add them to open them here. They never leave this device.'}</p>
+      ${!mine.size ? '' : `<section class="card"><h2>Papers on this device</h2><p class="soft" id="adding" role="status">${mine.size} files added. Only this device can open them.</p>
       <div class="stack"><label class="btn alt">${FOLDER ? 'Choose a folder' : 'Choose files'}<input class="vh" type="file" multiple accept="application/pdf,.pdf" data-add${FOLDER ? ' webkitdirectory' : ''}></label>${mine.size ? '<button class="linkish" data-wipe>Remove these files</button>' : ''}</div></section>`}`];
   },
   /* #/paper/ID is the Papers tab with that paper's menu open */
