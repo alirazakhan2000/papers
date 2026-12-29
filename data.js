@@ -17,7 +17,7 @@ const SPECIMEN_QS = [
 ];
 
 const OFFICIAL = [
-  { id: 's24-11', title: 'June 2024', code: '9709/11', kind: 'Past paper', minutes: 110, marks: 75,
+  { id: 's24-11', title: 'May/June 2024', code: '9709/11', kind: 'Past paper', minutes: 110, marks: 75,
     qs: [
       [1, 5, ['quadratics'], 'Completing the square, hidden quadratic'],
       [2, 6, ['functions', 'trigonometry'], 'Transforming a sine curve'],

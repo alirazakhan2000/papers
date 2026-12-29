@@ -1,14 +1,14 @@
 'use strict';
 const FOLDER = matchMedia('(pointer:fine)').matches && 'webkitdirectory' in HTMLInputElement.prototype;
 const $ = id => document.getElementById(id), main = $('main'), KEY = 'mvpapers';
-const blank = () => ({ papers: {}, qs: {}, own: [], timer: null, days: null });
+const blank = () => ({ papers: {}, qs: {}, own: [], timer: null, days: null, last: null });
 let S = blank(), canSave = true, picked = null;
 const orders = {}, order = k => orders[k] || (orders[k] = [0, 1, 2, 3].map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]));
 const labs = {}, lab = id => labs[id] || (labs[id] = Object.assign({}, LABS[id].s));
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s === 'object') S = Object.assign(blank(), s); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { canSave = false; } };
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const m = s => esc(s).replace(/\^\{([^}]*)\}/g, '<sup>$1</sup>').replace(/_\{([^}]*)\}/g, '<sub>$1</sub>')
+const m = s => esc(s).replace(/\([^()\n]{1,26}\)(\^\{[^}]*\})?/g, '<span class="nb">$&</span>').replace(/(^|[\s(])([a-zθ]) = /gi, '$1$2\u00a0= ').replace(/= /g, '=\u00a0').replace(/\^\{([^}]*)\}/g, '<sup>$1</sup>').replace(/_\{([^}]*)\}/g, '<sub>$1</sub>')
   .replace(/\[\[(.*?)\|(.*?)\]\]/g, '<span class="fr"><span>$1</span><span class="vh"> over </span><span>$2</span></span>');
 const topic = id => TOPICS.find(t => t.id === id);
 const allPapers = () => [...OFFICIAL, ...TRACK, ...S.own];
@@ -22,7 +22,9 @@ const fileId = name => {
   f = /(march|june|november)-20(\d\d)-(question-paper|mark-scheme)(?:-paper)?-(1\d)/i.exec(name); if (f) return [({ m: 'm', j: 's', n: 'w' })[f[1][0].toLowerCase()] + f[2] + '-' + f[4], /^q/i.test(f[3]) ? 'qp' : 'ms'];
   f = /(March|May|Oct)\D*20(\d\d)\D+(1\d)\D.*(Question|Mark)/i.exec(name); return f && [({ mar: 'm', may: 's', oct: 'w' })[f[1].slice(0, 3).toLowerCase()] + f[2] + '-' + f[3], /q/i.test(f[4][0]) ? 'qp' : 'ms'];
 };
-async function addFiles(list) {
+let adding = 0;
+async function addFiles(list) { adding++; try { return await putAll(list); } finally { adding--; } }
+async function putAll(list) {
   const box = await caches.open('mvmine'); let ok = 0;
   for (const f of list) {
     const x = fileId(f.name); if (!x || !paper(x[0]) || await f.slice(0, 5).text() !== '%PDF-') continue;
@@ -136,6 +138,8 @@ async function pack(id) {
 let loading = Promise.resolve();
 const ready = id => loading = loading.catch(() => {}).then(() => pack(id));
 const qMark = (id, n) => (rec(id).q || {})[n];
+/* Marks so far on the questions marked, e.g. [18, 24]; null before the first one */
+function soFar(id) { const k = packs[id]?.q || known(id), on = k.filter(x => qMark(id, x.q) != null); return on.length ? [on.reduce((a, x) => a + qMark(id, x.q), 0), on.reduce((a, x) => a + x.marks, 0)] : null; }
 function grid(id) {
   const k = packs[id]?.q || known(id);
   return k.length ? k.map(({ q, marks }) => { const g = qMark(id, q); return `<a class="qb${g != null ? ' done' : ''}" href="#/q/${id}/${q}">Q${q}<small>${g != null ? '✓ ' + g + '/' + marks : marks + ' marks'}</small></a>`; }).join('') : '<p class="soft small" role="status">Finding the questions…</p>';
@@ -150,7 +154,7 @@ async function openQ() {
   if (!q) { $('qq').innerHTML = needPdf(id, 'qp', k?.why.qp || 'none'); $('after').innerHTML = ''; return; }
   $('steps').innerHTML = k.q.map(x => `<a href="#/q/${id}/${x.q}" class="${qMark(id, x.q) != null ? 'done' : ''}"${x === q ? ' aria-current="true"' : ''} aria-label="Question ${x.q}">${x.q}</a>`).join('');
   const s = $('steps'), c = s.querySelector('[aria-current]'); s.scrollLeft = c.offsetLeft - s.offsetLeft - s.clientWidth / 2 + 22;
-  const pics = []; for (const a of q.parts) pics.push(await slice(a, 'Question ' + q.q)); if (location.hash !== here) return; if (pics.length) $('qq').replaceChildren(...pics); else { $('qq').innerHTML = needPdf(id, 'qp', k.why.qp); if (k.why.qp === 'blocked') popOut(id, 'qp'); } main.querySelector('[data-big]').hidden = !pics.length;
+  const pics = []; for (const a of q.parts) pics.push(await slice(a, 'Question ' + q.q)); if (location.hash !== here) return; if (pics.length) { $('qq').replaceChildren(...pics); S.last = [id, q.q]; save(); } else { $('qq').innerHTML = needPdf(id, 'qp', k.why.qp); if (k.why.qp === 'blocked') popOut(id, 'qp'); } main.querySelector('[data-big]').hidden = !pics.length;
   $('after').hidden = false;
 }
 async function showAnswer(btn) {
@@ -163,7 +167,8 @@ async function showAnswer(btn) {
 }
 function nextQ(id, q, k) {
   if (qMark(id, q.q) == null) return; const rest = k.q.find(x => x.q > q.q && qMark(id, x.q) == null) || k.q.find(x => qMark(id, x.q) == null);
-  $('nx').innerHTML = rest ? `<a class="btn" href="#/q/${id}/${rest.q}">Next: question ${rest.q}</a>` : `<p class="mid"><b class="big">${rec(id).score} / 75</b>Paper complete</p><a class="btn" href="#/paper/${id}">Back to the paper</a>`;
+  const t = soFar(id);
+  $('nx').innerHTML = rest ? `<p class="soft" role="status">Your total so far: <b>${t[0]} out of ${t[1]}</b></p><a class="btn" href="#/q/${id}/${rest.q}">Next: question ${rest.q}</a>` : `<p class="mid"><b class="big">${rec(id).score} / 75</b>Paper complete</p><a class="btn" href="#/paper/${id}">Back to the paper</a>`;
 }
 async function setMark(btn) {
   const [, , id, n] = location.hash.split('/'), k = packs[id], q = k.q[+n - 1], all = Object.assign({}, rec(id).q, { [q.q]: +btn.dataset.qmark }), full = k.q.every(x => all[x.q] != null), was = rec(id).done;
@@ -174,7 +179,7 @@ async function setMark(btn) {
 
 /* One paper in the list, with its drop-down menu */
 let openId = null;
-const scoreTag = id => rec(id).score != null ? rec(id).score + '/75' : rec(id).q ? Object.keys(rec(id).q).length + ' done' : '';
+const scoreTag = id => rec(id).score != null ? rec(id).score + '/75' : soFar(id) ? soFar(id).join('/') + ' so far' : '';
 const sub = p => `<span class="soft small"> Paper ${p.code.slice(-2)}</span>`;
 function menu(p) {
   const { id } = p, file = (k, name) => SOURCE || mine.has(id + '-' + k) ? `<a href="#/view/${id}/${k}">${name}<span>View</span></a>` : picker(id, k, name + '<span>Choose PDF</span>', 'pick');
@@ -183,10 +188,16 @@ function menu(p) {
     ${p.qs ? `<details class="sub"><summary>Topics in this paper</summary><ul class="plain">${p.qs.map(([n, k, ts]) => `<li><span>Question ${n}</span><span class="soft">${ts.map(t => topic(t).name).join(', ')}</span></li>`).join('')}</ul></details>` : ''}</div></details>`;
 }
 
+/* Back to the last question opened, or the next one if that is marked. Nothing once the paper is finished. */
+function goOn() {
+  const [id, n] = S.last || [], p = id && paper(id), k = p ? packs[id]?.q || known(id) : [], left_ = k.filter(x => qMark(id, x.q) == null); if (!left_.length) return '';
+  const q = left_.find(x => x.q >= n) || left_[0]; return `<a class="btn ${S.timer ? 'alt' : 'gold'} go" href="#/q/${id}/${q.q}"><span>Continue question ${q.q}</span><small>${p.title}, Paper ${p.code.slice(-2)}</small></a>`;
+}
+
 /* Each page returns [title, tab, html, header colour, header art] */
 const pages = {
   papers() {
-    return ['Past papers', 'papers', `${S.timer ? '<a class="btn gold" href="#/timer">Go back to your timer</a>' : ''}
+    return ['Past papers', 'papers', `${S.timer ? '<a class="btn gold" href="#/timer">Go back to your timer</a>' : ''}${goOn()}
       <h2 class="top">All papers</h2>
       ${years.map(y => `<details class="card year" name="year"${ofYear(y).some(p => p.id === openId) ? ' open' : ''}><summary>${y}</summary>${ofYear(y).map(menu).join('')}</details>`).join('')}
       ${!mine.size ? '' : `<section class="card"><h2>Papers on this device</h2><p class="soft" id="adding" role="status">${mine.size} files added. Only this device can open them.</p>
@@ -388,4 +399,12 @@ if ('caches' in window) caches.open('mvmine').then(c => c.keys()).then(k => { fo
 const sp = $('splash');
 let seen = false; try { seen = sessionStorage.getItem('sp'); sessionStorage.setItem('sp', 1); } catch (e) {}
 if (seen) sp.remove(); else setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 500); }, 1700);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* A new version loads by itself, but never while someone is in a question, a quiz, a paper or the timer, or is typing or adding files */
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller; let fresh = false, reg = null;
+  const swap = () => { if (!fresh || !/^(#\/(papers?|topics|progress|about)?(\/.*)?)?$/.test(location.hash) || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) || adding) return; fresh = false; if (openId && /^(#\/(papers?.*)?)?$/.test(location.hash)) history.replaceState(null, '', '#/paper/' + openId); location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; swap(); } });
+  addEventListener('hashchange', swap); document.addEventListener('focusout', () => setTimeout(swap, 300));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { reg?.update().catch(() => {}); swap(); } });
+  navigator.serviceWorker.register('sw.js').then(x => { reg = x; }).catch(() => {});
+}
