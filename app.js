@@ -180,7 +180,7 @@ const sub = p => `<span class="soft small"> Paper ${p.code.slice(-2)}</span>`;
 function menu(p) {
   const { id } = p, file = (k, name) => SOURCE || mine.has(id + '-' + k) ? `<a href="#/view/${id}/${k}">${name}<span>View</span></a>` : picker(id, k, name + '<span>Choose PDF</span>', 'pick');
   return `<details class="pp" name="paper" data-paper="${id}"${id === openId ? ' open' : ''}><summary><span>${p.title}${sub(p)}</span><b class="tag">${scoreTag(id)}</b></summary>
-    <div class="menu">${SOURCE || MARKS[id] || mine.has(id + '-qp') ? `<div class="qs" data-qs="${id}">${grid(id)}</div>` : ''}${file('qp', 'Question paper')}${file('ms', 'Mark scheme')}<button data-start="${id}">Start timer<span>1 h 50 min</span></button><label>My score<span>${scoreBox(p, 'My score out of 75')} / 75</span></label>
+    <div class="menu">${SOURCE || MARKS[id] || mine.has(id + '-qp') ? `<div class="qs" data-qs="${id}">${grid(id)}</div>` : ''}${file('qp', 'Question paper')}${file('ms', 'Mark scheme')}${SOURCE || (mine.has(id + '-qp') && mine.has(id + '-ms')) ? `<a href="#/view/${id}/both">Paper and mark scheme together<span>View</span></a>` : ''}<button data-start="${id}">Start timer<span>1 h 50 min</span></button><label>My score<span>${scoreBox(p, 'My score out of 75')} / 75</span></label>
     ${p.qs ? `<details class="sub"><summary>Topics in this paper</summary><ul class="plain">${p.qs.map(([n, k, ts]) => `<li><span>Question ${n}</span><span class="soft">${ts.map(t => topic(t).name).join(', ')}</span></li>`).join('')}</ul></details>` : ''}</div></details>`;
 }
 
@@ -201,10 +201,10 @@ const pages = {
       <div class="qsheet" id="qq" role="region" aria-label="Question ${n}" tabindex="0"><p>Opening…</p></div><button class="linkish" data-big aria-pressed="false">Make it bigger</button><div id="after" hidden><button class="btn gold" data-check>Check mark scheme</button></div>`];
   },
   view(id, k) {
-    const p = paper(id); if (!p || p.own || !/^(qp|ms)$/.test(k)) return pages.missing();
-    return [p.title, 'papers', `${back('#/paper/' + id, 'Past papers')}
-      <div class="bar"><strong>${k === 'qp' ? 'Question paper' : 'Mark scheme'}</strong><button class="tool" data-zoom="-1" aria-label="Zoom out">−</button><button class="tool" data-zoom="1" aria-label="Zoom in">+</button><button class="tool" data-get="${k}">Download</button></div>
-      <p id="pmsg" class="soft" role="status">Opening…</p><div id="pdf" data-k="${k}"><div></div></div>`];
+    const p = paper(id); if (!p || p.own || !/^(qp|ms|both)$/.test(k)) return pages.missing();
+    const pane = (k, name) => `<section class="pane" data-pane="${k}" aria-label="${name}"><div class="ptop"><strong>${name}</strong><button class="tool" data-pz="-1" aria-label="Zoom out of the ${NAMES[k]}">−</button><button class="tool" data-pz="1" aria-label="Zoom in to the ${NAMES[k]}">+</button><button class="tool" data-get="${k}" aria-label="Download the ${NAMES[k]}">Download</button></div><div class="roll" tabindex="0" role="region" aria-label="${name} pages"><p class="soft" role="status">Opening…</p><div class="pgs"></div></div></section>`;
+    return [p.title, 'papers', `${back('#/paper/' + id, p.title + ', Paper ' + p.code.slice(-2))}
+      <div class="duo" id="duo" data-side="${k}"><div class="sw" role="group" aria-label="Show">${[['qp', 'Question paper'], ['ms', 'Mark scheme'], ['both', 'Both']].map(([x, n]) => `<button data-side="${x}" aria-pressed="${x === k}">${n}</button>`).join('')}</div>${pane('qp', 'Question paper')}${pane('ms', 'Mark scheme')}</div>`];
   },
   topics() {
     return ['Topics', 'topics', `<button class="btn gold" data-any>Give me a random question</button>
@@ -256,35 +256,42 @@ const pages = {
   missing() { return ['Not found', 'papers', '<p>That page isn\'t here.</p><p><a class="btn" href="#/papers">See past papers</a></p>']; }
 };
 
-/* Paper viewer. Draws only the pages near the screen, so phones don't run out of memory. */
-let pdfDoc = null, zoom = 1, watcher = null;
-function drawPages() {
-  const box = $('pdf').firstElementChild; box.style.width = zoom * 100 + '%'; watcher?.disconnect();
-  for (const c of box.children) { c.dataset.on = ''; c.job?.cancel(); c.job = null; }
-  watcher = new IntersectionObserver(list => list.forEach(async ({ target: c, isIntersecting: on }) => {
+/* Paper viewer: question paper, mark scheme, or both. Both is side by side on wide screens and one above the other on phones.
+   Each side scrolls and zooms on its own. Only the pages near the screen are drawn, so phones don't run out of memory. */
+let duo = [];
+function drawPane(v) {
+  v.box.style.width = v.zoom * 100 + '%'; v.eye?.disconnect(); for (const c of v.box.children) { c.dataset.on = ''; c.job?.cancel(); c.job = null; }
+  v.eye = new IntersectionObserver(list => list.forEach(async ({ target: c, isIntersecting: on }) => {
     c.dataset.on = on ? 1 : ''; if (!on) { c.job?.cancel(); c.job = null; c.width = c.height = 0; return; }
-    const doc = pdfDoc, page = await doc.getPage(+c.dataset.n).catch(() => null); if (!page || !c.dataset.on || c.job || doc !== pdfDoc) return;
-    const v = page.getViewport({ scale: 1 }), scale = Math.min(c.clientWidth * Math.min(devicePixelRatio || 1, 2), 2400) / v.width, vp = page.getViewport({ scale });
-    c.width = Math.round(vp.width); c.height = Math.round(vp.height); c.job = page.render({ canvasContext: c.getContext('2d'), viewport: vp }); c.job.promise.catch(() => {});
-  }), { rootMargin: '600px' });
-  for (const c of box.children) watcher.observe(c);
+    const page = await v.doc.getPage(+c.dataset.n).catch(() => null); if (!page || !c.dataset.on || c.job || !duo.includes(v)) return;
+    const vp = page.getViewport({ scale: Math.min(c.clientWidth * Math.min(devicePixelRatio || 1, 2), 2400) / page.getViewport({ scale: 1 }).width });
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height); c.job = page.render({ canvasContext: c.getContext('2d'), viewport: vp, intent: 'print' }); c.job.promise.catch(() => {});
+  }), { root: v.roll, rootMargin: '500px' });
+  for (const c of v.box.children) v.eye.observe(c);
 }
-async function openPdf() {
-  const [, , id, k] = location.hash.split('/'), here = location.hash, box = $('pdf').firstElementChild; closePdf(); zoom = 1;
-  try {
-    const hit = await getPdf(id, k); if (location.hash !== here || !box.isConnected) return;
-    if (!hit.blob) { $('pmsg').textContent = ''; box.innerHTML = needPdf(id, k, hit.why); main.querySelectorAll('.tool').forEach(b => { b.hidden = true; }); if (hit.why === 'blocked') popOut(id, k); return; }
-    const lib = await import('./pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.mjs';
-    const doc = await lib.getDocument({ data: await hit.blob.arrayBuffer(), isEvalSupported: false }).promise;
-    if (location.hash !== here || !box.isConnected) return doc.destroy();
-    pdfDoc = doc; const v = (await doc.getPage(1)).getViewport({ scale: 1 });
-    for (let n = 1; n <= doc.numPages; n++) { const c = document.createElement('canvas'); c.dataset.n = n; c.width = c.height = 0; c.style.aspectRatio = v.width + '/' + v.height; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`); box.append(c); }
-    $('pmsg').textContent = doc.numPages + ' pages'; drawPages();
-  } catch (e) { if (location.hash === here && $('pmsg')) $('pmsg').textContent = 'This file could not be opened here. Try Download instead.'; }
+function closeBoth() { for (const v of duo) { v.eye?.disconnect(); v.doc.destroy(); } duo = []; }
+function openShown() {
+  const id = location.hash.split('/')[2], show = $('duo').dataset.side;
+  main.querySelectorAll('.pane').forEach(async pane => {
+    const k = pane.dataset.pane; if (pane.dataset.open || (show !== 'both' && show !== k)) return; pane.dataset.open = 1;
+    const roll = pane.querySelector('.roll'), msg = roll.querySelector('p'), box = roll.querySelector('.pgs'), none = why => { msg.textContent = ''; box.innerHTML = needPdf(id, k, why); pane.querySelectorAll('.tool').forEach(b => { b.hidden = true; }); };
+    try {
+      const hit = await getPdf(id, k); if (!pane.isConnected) return; if (!hit.blob) { none(hit.why); if (hit.why === 'blocked') popOut(id, k); return; }
+      const lib = await import('./pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.mjs';
+      const doc = await lib.getDocument({ data: await hit.blob.arrayBuffer(), isEvalSupported: false }).promise, list = [];
+      for (let n = 1; n <= doc.numPages; n++) { const v = (await doc.getPage(n)).getViewport({ scale: 1 }), c = document.createElement('canvas'); c.dataset.n = n; c.width = c.height = 0; c.style.aspectRatio = v.width + '/' + v.height; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`); list.push(c); }
+      if (!pane.isConnected) return doc.destroy();
+      const start = k === 'ms' ? await firstAnswer(doc, lib.OPS).catch(() => 1) : 1; if (!pane.isConnected) return doc.destroy();
+      msg.remove(); box.append(...list); const v = { k, doc, roll, box, zoom: 1, eye: null }; duo.push(v); if (start > 1) roll.scrollTop = list[start - 1].getBoundingClientRect().top - roll.getBoundingClientRect().top - 8; drawPane(v);
+    } catch (e) { if (pane.isConnected) msg.textContent = 'This file could not be opened here. Try Download instead.'; }
+  });
 }
-function closePdf() { watcher?.disconnect(); watcher = null; pdfDoc?.destroy(); pdfDoc = null; }
+function showSide(x) {
+  const at = duo.map(v => v.roll.scrollTop / v.roll.scrollHeight); $('duo').dataset.side = x; main.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.side === x));
+  history.replaceState(null, '', location.hash.replace(/\w+$/, x)); duo.forEach((v, i) => { drawPane(v); v.roll.scrollTop = at[i] * v.roll.scrollHeight; }); openShown();
+}
 let lastW = innerWidth;
-addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; if (pdfDoc && $('pdf')) drawPages(); } });
+addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; duo.forEach(drawPane); } });
 const left = () => { const T = S.timer; return !T ? 0 : Math.max(0, T.paused != null ? T.paused : T.end - Date.now()); };
 function drawLab() {
   const id = location.hash.split('/')[2], l = LABS[id], s = lab(id), [a, b] = l.say(s);
@@ -323,7 +330,7 @@ function render(move = true) {
   main.innerHTML = html; $('title').innerHTML = title; document.title = $('title').textContent + ' · MathVerse Papers';
   document.querySelectorAll('nav a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if ($('lab')) drawLab();
-  if ($('pdf')) openPdf(); else closePdf();
+  closeBoth(); main.classList.toggle('two', !!$('duo')); if ($('duo')) openShown();
   main.classList.toggle('wide', !!$('qq')); if ($('qq')) openQ(); if (openId && main.querySelector('.pp[open]')) fillGrid(openId);
   clearInterval(ticker); if ($('clock')) { tick(); ticker = setInterval(tick, 250); }
   if (move) { scrollTo(0, 0); $('title').focus({ preventScroll: true });
@@ -356,7 +363,8 @@ document.addEventListener('click', e => {
     if (T && left() > 0) { if (T.id === d.start) return go('#/timer'); if (!confirm('A timer is already running. Start a new one?')) return; }
     S.timer = { id: d.start, end: Date.now() + 110 * 6e4 }; save(); go('#/timer');
   }
-  if (d.zoom && pdfDoc) { zoom = Math.min(3, Math.max(1, zoom + d.zoom * .5)); drawPages(); }
+  if (d.pz) { const v = duo.find(x => x.k === b.closest('.pane').dataset.pane); if (v) { const at = v.roll.scrollTop / v.roll.scrollHeight; v.zoom = Math.min(3, Math.max(1, v.zoom + d.pz * .5)); drawPane(v); v.roll.scrollTop = at * v.roll.scrollHeight; } }
+  if (d.side) showSide(d.side);
   if ('check' in d) showAnswer(b).catch(() => { b.textContent = 'Could not open the mark scheme'; });
   if (d.qmark) setMark(b);
   if ('big' in d) { const on = $('qq').classList.toggle('huge'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Make it smaller' : 'Make it bigger'; }

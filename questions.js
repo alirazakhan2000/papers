@@ -80,6 +80,11 @@ async function findAnswers(doc, O) {
   }
   return out;
 }
+/* The page where Question 1's answer starts, after the general marking rules */
+async function firstAnswer(doc, O) {
+  for (let n = 2; n <= doc.numPages; n++) { const { t } = await readPage(doc, n, O), h = t.find(x => x.s === 'Question' && x.x < 130); if (h && t.some(x => x.y > h.y + 3 && x.x >= h.x - 12 && x.x <= h.x + h.w && /^\.?1(\(.*)?$/.test(x.s))) return n; }
+  return 1;
+}
 async function slice(a, label) {
   const c = await paint(a.p), y1 = (trim(c, a.y0, a.y1, a.x0, a.x1) || [0, a.y1])[1], o = document.createElement('canvas'), w = (a.x1 - a.x0) * SC, h = (y1 - a.y0) * SC;
   o.width = w; o.height = h; o.getContext('2d').drawImage(c, a.x0 * SC, a.y0 * SC, w, h, 0, 0, w, h); free(a.p); o.setAttribute('role', 'img'); o.setAttribute('aria-label', label); return o;

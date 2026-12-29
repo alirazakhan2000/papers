@@ -1,5 +1,5 @@
 /* Keeps the app's own files so it opens offline. Raise V on each release. */
-const V = 'mvpapers-28';
+const V = 'mvpapers-33';
 const FILES = ['./', 'app.css', 'config.js', 'papers.json', 'data.js', 'labs.js', 'questions.js', 'app.js', 'pdfjs/pdf.min.mjs', 'pdfjs/pdf.worker.min.mjs', 'manifest.webmanifest', 'logo.png', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('mvpapers-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
