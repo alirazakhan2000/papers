@@ -187,8 +187,6 @@ function menu(p) {
 const pages = {
   papers() {
     return ['Past papers', 'papers', `${S.timer ? '<a class="btn gold" href="#/timer">Go back to your timer</a>' : ''}
-      ${mine.size ? '' : `<section class="card"><h2>Add your papers</h2><p class="soft" id="adding" role="status">Choose your past paper and mark scheme PDFs, as many as you like. You only do this once, and they stay on this device.</p>
-      <div class="stack"><label class="btn gold">Choose files<input class="vh" type="file" multiple accept="application/pdf,.pdf" data-add></label></div><p class="soft small">File names should look like 9709_s24_qp_12.pdf. No papers yet? You can still use Topics, the timer and scores.</p></section>`}
       <h2 class="top">All papers</h2>
       ${years.map(y => `<details class="card year" name="year"${ofYear(y).some(p => p.id === openId) ? ' open' : ''}><summary>${y}</summary>${ofYear(y).map(menu).join('')}</details>`).join('')}
       ${!mine.size ? '' : `<section class="card"><h2>Papers on this device</h2><p class="soft" id="adding" role="status">${mine.size} files added. Only this device can open them.</p>
